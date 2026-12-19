@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = self.QueenCrypto, S = self.QueenStore, A = self.QueenAPI;
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const root = document.getElementById('app');
   const DAY = 86400000;
   const MAX_ABOUT = 140, MAX_STATUS_TXT = 700, MAX_STATUS_IMG = 1.2e6, MAX_AVATAR = 250000;
@@ -1040,7 +1040,7 @@
 
   async function iceServers() {
     if (st.ice && st.ice.exp > Date.now()) return st.ice.list;
-    let list = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+    let list = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
     try { const r = await A.turn(); if (r && r.iceServers) list = [].concat(r.iceServers).concat(list); } catch (e) {}
     st.ice = { list, exp: Date.now() + 6 * 3600e3 };
     return list;
@@ -1666,7 +1666,15 @@
   window.addEventListener('offline', () => renderHeader());
   window.addEventListener('pagehide', () => { if (st.unlocked) presSend('off'); });
 
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Nouvelle version installée : on recharge tout de suite si l'appli vient d'être ouverte
+    // et qu'aucun appel n'est en cours. Sinon elle s'affichera à la prochaine ouverture.
+    const hadSw = !!navigator.serviceWorker.controller, opened = Date.now();
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadSw && !call.active && Date.now() - opened < 20000) location.reload();
+    });
+  }
   self.QueenApp = { st, call, version: VERSION };
   boot();
 })();
