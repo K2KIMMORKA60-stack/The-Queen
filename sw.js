@@ -1,20 +1,32 @@
 // The Queen : service de l'appli (démarrage rapide + notifications).
 // Les messages ne passent jamais par ce cache.
-const VERSION = 'queen-v8';
+const VERSION = 'queen-v9';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'crypto.js', 'store.js', 'api.js', 'config.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/logo-512.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'icons/badge-96.png'];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+// Les fichiers sont pris frais sur le serveur (pas l'ancien cache du navigateur).
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
+});
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
+// Ouverture rapide : l'appli s'affiche tout de suite depuis le téléphone,
+// puis la copie est rafraîchie en arrière-plan (moins d'attente, moins de données).
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const c = r.clone(); caches.open(VERSION).then(x => x.put(e.request, c)); }
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  e.respondWith((async () => {
+    const cache = await caches.open(VERSION);
+    const hit = await cache.match(e.request, { ignoreSearch: true });
+    const net = fetch(e.request).then(r => {
+      if (r.ok && r.type === 'basic') cache.put(e.request, r.clone()).catch(() => {});
+      return r;
+    });
+    if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+    try { return await net; }
+    catch (x) { return (e.request.mode === 'navigate' && await cache.match('index.html')) || Response.error(); }
+  })());
 });
 
 // ---------- notifications ----------
